@@ -1,0 +1,52 @@
+name: CI/CD
+on:
+  push:
+    branches: [main]
+permissions:
+  id-token: write
+  contents: read
+concurrency: deploy
+env:
+  AWS_REGION: eu-central-1
+  NAME: rivers
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    env:
+      POSTGRES_PASSWORD: ci${{ github.run_id }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose up -d --build
+      - run: curl --fail --retry 15 --retry-delay 2 --retry-all-errors http://localhost:8000/health
+  deploy:
+    needs: test
+    if: vars.AWS_ROLE_ARN != ''
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+      - id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+      - name: Build and push
+        env:
+          IMAGE: ${{ steps.ecr.outputs.registry }}/${{ env.NAME }}:${{ github.sha }}
+        run: |
+          docker build -t "$IMAGE" app
+          docker push "$IMAGE"
+      - name: Get current task definition
+        run: aws ecs describe-task-definition --task-definition $NAME --query taskDefinition > task.json
+      - id: task
+        uses: aws-actions/amazon-ecs-render-task-definition@v1
+        with:
+          task-definition: task.json
+          container-name: app
+          image: ${{ steps.ecr.outputs.registry }}/${{ env.NAME }}:${{ github.sha }}
+      - uses: aws-actions/amazon-ecs-deploy-task-definition@v2
+        with:
+          task-definition: ${{ steps.task.outputs.task-definition }}
+          service: ${{ env.NAME }}
+          cluster: ${{ env.NAME }}
+          wait-for-service-stability: true

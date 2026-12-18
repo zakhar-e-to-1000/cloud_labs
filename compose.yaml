@@ -1,0 +1,21 @@
+services:
+  db:
+    image: postgres:17.2-alpine
+    environment:
+      POSTGRES_DB: rivers
+      POSTGRES_USER: rivers
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?створіть .env з .env.example}
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U rivers"]
+      interval: 3s
+      retries: 10
+  app:
+    build: ./app
+    environment:
+      DATABASE_URL: postgresql://rivers:${POSTGRES_PASSWORD}@db:5432/rivers
+    ports: ["8000:8000"]
+    depends_on:
+      db: {condition: service_healthy}
+volumes:
+  pgdata:
