@@ -6,3 +6,4 @@ __pycache__/
 *.tfvars
 !*.tfvars.example
 *.tfplan
+INSTRUCTIONS.md
