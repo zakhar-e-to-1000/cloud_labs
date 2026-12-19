@@ -7,3 +7,4 @@ __pycache__/
 !*.tfvars.example
 *.tfplan
 INSTRUCTIONS.md
+INSTRUCTIONS_LAB2.md

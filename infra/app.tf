@@ -95,7 +95,13 @@ resource "aws_lb_listener" "http" {
   }
 }
 
-resource "aws_ecs_cluster" "main" { name = var.name }
+resource "aws_ecs_cluster" "main" {
+  name = var.name
+  setting {
+    name  = "containerInsights" # метрики RunningTaskCount / DesiredTaskCount для дашборда
+    value = "enabled"
+  }
+}
 
 resource "aws_ecs_task_definition" "app" {
   family                   = var.name
@@ -109,6 +115,7 @@ resource "aws_ecs_task_definition" "app" {
     image        = "${aws_ecr_repository.app.repository_url}:bootstrap"
     essential    = true
     portMappings = [{ containerPort = 8000, protocol = "tcp" }]
+    environment  = [{ name = "REDIS_URL", value = "redis://${aws_elasticache_cluster.redis.cache_nodes[0].address}:6379/0" }]
     secrets      = [{ name = "DATABASE_URL", valueFrom = aws_ssm_parameter.db_url.arn }]
     logConfiguration = {
       logDriver = "awslogs"
@@ -146,13 +153,14 @@ resource "aws_ecs_service" "app" {
     rollback = true
   }
   # образ далі оновлює CI/CD
-  lifecycle { ignore_changes = [task_definition] }
+  # образ оновлює CI/CD, кількість задач — autoscaling
+  lifecycle { ignore_changes = [task_definition, desired_count] }
 
   depends_on = [
     terraform_data.bootstrap_image, terraform_data.task_cleanup, aws_lb_listener.http,
     aws_route_table_association.a, aws_iam_role_policy.exec_secret, aws_iam_role_policy_attachment.exec,
     aws_vpc_security_group_egress_rule.app_https, aws_vpc_security_group_egress_rule.app_to_db,
     aws_vpc_security_group_ingress_rule.db_from_app, aws_vpc_security_group_ingress_rule.app_from_alb,
-    aws_vpc_security_group_egress_rule.alb_to_app,
+    aws_vpc_security_group_egress_rule.alb_to_app, aws_vpc_security_group_egress_rule.app_to_redis,
   ]
 }

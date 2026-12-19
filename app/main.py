@@ -1,9 +1,11 @@
+import json
 import os
 from contextlib import asynccontextmanager
 
 import psycopg
+import redis
 from psycopg.rows import dict_row
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, Header, HTTPException, Query, Response
 from pydantic import BaseModel, Field
 
 SCHEMA = """
@@ -15,6 +17,18 @@ CREATE TABLE IF NOT EXISTS river_cities (
   PRIMARY KEY (river_id, city_id));
 """
 SEED = {("Дніпро", 2201): ["Київ", "Запоріжжя"], ("Дністер", 1362): ["Галич", "Заліщики"]}
+
+
+TTL = int(os.environ.get("CACHE_TTL", "30"))
+_redis = None
+
+
+def cache():
+    """Спільний Redis; без REDIS_URL кеш вимкнений. Збій Redis не ламає сервіс (fail-open)."""
+    global _redis
+    if _redis is None and os.environ.get("REDIS_URL"):
+        _redis = redis.Redis.from_url(os.environ["REDIS_URL"], socket_timeout=0.3, socket_connect_timeout=0.3)
+    return _redis
 
 
 def query(sql, params=()):
@@ -90,8 +104,42 @@ def health():
 
 
 @app.get("/rivers")
-def list_rivers():
-    return query("SELECT * FROM rivers ORDER BY id")
+def list_rivers(response: Response, limit: int = Query(100, ge=1, le=1000), cache_control: str | None = Header(None)):
+    """Cache-aside. `Cache-Control: no-cache` обходить кеш (для порівняння «без кешу / з кешем»)."""
+    r, key = cache(), f"rivers:list:{limit}"
+    use = r is not None and cache_control != "no-cache"
+    if use:
+        try:
+            hit = r.get(key)
+            r.incr("stats:hits" if hit is not None else "stats:misses")
+            if hit is not None:
+                response.headers["X-Cache"] = "HIT"
+                return json.loads(hit)
+        except redis.RedisError:
+            use = False
+    rows = query("SELECT * FROM rivers ORDER BY id DESC LIMIT %s", (limit,))
+    if use:
+        try:
+            r.setex(key, TTL, json.dumps(rows))
+        except redis.RedisError:
+            pass
+    response.headers["X-Cache"] = "MISS" if use else "BYPASS"
+    return rows
+
+
+@app.get("/stats/cache")
+def cache_stats():
+    r = cache()
+    if r is None:
+        return {"enabled": False}
+    hits, misses = int(r.get("stats:hits") or 0), int(r.get("stats:misses") or 0)
+    return {"enabled": True, "hits": hits, "misses": misses, "hit_ratio": round(hits / (hits + misses), 3) if hits + misses else None}
+
+
+@app.post("/stats/cache/reset", status_code=204)
+def cache_reset():
+    if cache():
+        cache().delete("stats:hits", "stats:misses")
 
 
 @app.post("/rivers", status_code=201)
