@@ -11,7 +11,9 @@ resource "terraform_data" "bootstrap_image" {
     interpreter = ["powershell", "-NoProfile", "-NonInteractive", "-Command"]
     command     = <<-CMD
       $ErrorActionPreference = 'Stop'
-      aws ecr get-login-password --region ${var.region} | docker login -u AWS --password-stdin ${split("/", aws_ecr_repository.app.repository_url)[0]}
+      $pw = (aws ecr get-login-password --region ${var.region} | Out-String).Trim()
+      if ($LASTEXITCODE -ne 0) { exit 1 }
+      docker login -u AWS -p $pw ${split("/", aws_ecr_repository.app.repository_url)[0]}
       if ($LASTEXITCODE -ne 0) { exit 1 }
       docker build --platform linux/amd64 -t ${aws_ecr_repository.app.repository_url}:bootstrap "${path.module}/../app"
       if ($LASTEXITCODE -ne 0) { exit 1 }
