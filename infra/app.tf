@@ -3,16 +3,20 @@ resource "aws_ecr_repository" "app" {
   force_delete = true
 }
 
-# Перший образ, щоб один terraform apply одразу дав робочий сервіс
+# Перший образ, щоб один terraform apply одразу дав робочий сервіс.
+# Потрібні запущений Docker Desktop і AWS CLI. Команди виконує PowerShell (є у Windows).
 resource "terraform_data" "bootstrap_image" {
   triggers_replace = aws_ecr_repository.app.arn
   provisioner "local-exec" {
-    interpreter = ["bash", "-c"]
+    interpreter = ["powershell", "-NoProfile", "-NonInteractive", "-Command"]
     command     = <<-CMD
-      set -euo pipefail
+      $ErrorActionPreference = 'Stop'
       aws ecr get-login-password --region ${var.region} | docker login -u AWS --password-stdin ${split("/", aws_ecr_repository.app.repository_url)[0]}
-      docker build --platform linux/amd64 -t ${aws_ecr_repository.app.repository_url}:bootstrap ${path.module}/../app
+      if ($LASTEXITCODE -ne 0) { exit 1 }
+      docker build --platform linux/amd64 -t ${aws_ecr_repository.app.repository_url}:bootstrap "${path.module}/../app"
+      if ($LASTEXITCODE -ne 0) { exit 1 }
       docker push ${aws_ecr_repository.app.repository_url}:bootstrap
+      if ($LASTEXITCODE -ne 0) { exit 1 }
     CMD
   }
 }
@@ -22,13 +26,17 @@ resource "terraform_data" "task_cleanup" {
   input = { family = var.name, region = var.region }
   provisioner "local-exec" {
     when        = destroy
-    interpreter = ["bash", "-c"]
+    interpreter = ["powershell", "-NoProfile", "-NonInteractive", "-Command"]
     command     = <<-CMD
-      set -euo pipefail
-      for arn in $(aws ecs list-task-definitions --family-prefix ${self.input.family} --region ${self.input.region} --query 'taskDefinitionArns[]' --output text); do
-        aws ecs deregister-task-definition --task-definition "$arn" --region ${self.input.region} >/dev/null
-        aws ecs delete-task-definitions --task-definitions "$arn" --region ${self.input.region} >/dev/null
-      done
+      $ErrorActionPreference = 'Stop'
+      $arns = aws ecs list-task-definitions --family-prefix ${self.input.family} --region ${self.input.region} --query 'taskDefinitionArns[]' --output text
+      if ($LASTEXITCODE -ne 0) { exit 1 }
+      foreach ($a in ($arns -split '\s+')) {
+        if ($a -like 'arn:*') {
+          aws ecs deregister-task-definition --task-definition $a --region ${self.input.region} | Out-Null
+          aws ecs delete-task-definitions --task-definitions $a --region ${self.input.region} | Out-Null
+        }
+      }
     CMD
   }
 }
