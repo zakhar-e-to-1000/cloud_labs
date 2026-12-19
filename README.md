@@ -2,7 +2,7 @@
 
 REST API (Python, FastAPI, PostgreSQL) на AWS: ALB → ECS Fargate → RDS.
 
-**Публічна адреса:** `http://<вставити terraform output url>` (Swagger UI: `/docs`)
+**Публічна адреса:** `http://rivers-1043710777.eu-north-1.elb.amazonaws.com/` (Swagger UI: `/docs`)
 
 ## Ендпоінти
 - `GET /health`
@@ -21,3 +21,4 @@ REST API (Python, FastAPI, PostgreSQL) на AWS: ALB → ECS Fargate → RDS.
 ## Локально
     cp .env.example .env
     docker compose up --build     # http://localhost:8000/docs
+

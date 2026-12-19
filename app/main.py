@@ -46,6 +46,19 @@ async def lifespan(_):
 app = FastAPI(title="Річки й міста", version="1.0", lifespan=lifespan)
 
 
+@app.get("/")
+def root():
+    return {
+        "description": "REST API для управління річками та містами",
+        "endpoints": [
+            "/health",
+            "/rivers",
+            "/cities",
+            "/docs",
+        ],
+    }
+
+
 class River(BaseModel):
     name: str = Field(min_length=1)
     length_km: int = Field(gt=0)
