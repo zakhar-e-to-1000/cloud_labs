@@ -56,6 +56,7 @@ def root():
             "/cities",
             "/docs",
         ],
+        "version": "1.1",
     }
 
 
