@@ -10,7 +10,7 @@ provider "aws" {
   region = var.region
 }
 
-variable "region" { default = "eu-central-1" }
+variable "region" { default = "eu-north-1" }
 variable "name" { default = "rivers" }
 variable "alert_email" { type = string }
 variable "github_repo" {
